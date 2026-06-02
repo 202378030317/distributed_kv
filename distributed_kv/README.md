@@ -1,10 +1,9 @@
-# DKV — 分布式 KV 存储（作品集完整版）
-
-基于你的 **《KV存储.docx》** 大纲实现的 C++17 分布式键值系统：  
-**Raft 共识 + LSM 存储 + 一致性哈希 + etcd 元数据 + LRU 读缓存 + MVCC**。
+# DKV — 分布式 KV 存储
+C++17 分布式键值系统：  
+Raft 共识 + LSM 存储 + 一致性哈希 + etcd 元数据 + LRU 读缓存 + MVCC。
 
 详细答辩说明、文档知识点对照、简历写法见：  
-**[docs/PROJECT_PORTFOLIO.md](docs/PROJECT_PORTFOLIO.md)**
+[docs/PROJECT_PORTFOLIO.md](docs/PROJECT_PORTFOLIO.md)
 
 ## 模块一览
 
