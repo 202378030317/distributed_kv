@@ -1,3 +1,11 @@
+/*
+实现客户端，用于与 DKV 服务器进行 RPC 通信
+支持的操作:
+put <key> <value>   存储键值对
+get <key>           获取键对应的值
+del <key>           删除键值对
+route <key>         查询键的路由信息
+*/
 #include "dkv/rpc/net_util.h"
 #include "dkv/rpc/rpc_codec.h"
 
@@ -5,26 +13,32 @@
 #include <string>
 
 namespace {
-
-bool ClientCall(const std::string& host, uint16_t port, const std::string& request, std::string& response) {
-  dkv::net::Init();
-  int sock = dkv::net::Connect(host, port);
-  if (sock < 0) {
-    return false;
+  bool ClientCall(const std::string& host, uint16_t port, const std::string& request, std::string& response) {
+    // 初始化网络库
+    dkv::net::Init();
+    // 创建连接
+    int sock = dkv::net::Connect(host, port);
+    if (sock < 0) {
+      return false;
+    }
+    // 成功后发送请求数据
+    dkv::net::SendAll(sock, request);
+    // 接受响应
+    bool ok = dkv::net::RecvLine(sock, response);
+    // 关闭连接后清理资源返回整个链路完成
+    dkv::net::Close(sock);
+    dkv::net::Cleanup();
+    return ok;
   }
-  dkv::net::SendAll(sock, request);
-  bool ok = dkv::net::RecvLine(sock, response);
-  dkv::net::Close(sock);
-  dkv::net::Cleanup();
-  return ok;
+// 比如处理这种 --host 127.0.0.1 --port 9201 put mykey myvalue
 }
 
-}  // namespace
-
 int main(int argc, char** argv) {
+
   std::string host = "127.0.0.1";
   uint16_t port = 9201;
   if (argc < 3) {
+    // 参数解析错误：不够，打印错误日志表明标准
     std::cerr << "Usage: dkv_client [--host H] [--port P] put <key> <value>\n"
               << "       dkv_client [--host H] [--port P] get <key>\n"
               << "       dkv_client [--host H] [--port P] del <key>\n"
@@ -33,6 +47,7 @@ int main(int argc, char** argv) {
   }
 
   int argi = 1;
+  // 解析所有参数（argi==argc）并且保证解析出来的每个参数前面都要带上--
   while (argi < argc && std::string(argv[argi]).rfind("--", 0) == 0) {
     std::string flag = argv[argi++];
     if (flag == "--host" && argi < argc) {
