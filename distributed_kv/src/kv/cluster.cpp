@@ -9,8 +9,9 @@ namespace dkv {
 Cluster::Cluster(ClusterConfig config, RaftTransport* transport)
     : config_(std::move(config)),
       transport_(transport),
+// 创建元数据存储
       meta_(CreateMetaStore(config_.use_etcd, config_.etcd_endpoint)) {}
-
+// 停止集群并释放资源
 Cluster::~Cluster() { Stop(); }
 
 bool Cluster::Open() {
