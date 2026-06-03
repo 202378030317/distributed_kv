@@ -32,27 +32,27 @@ namespace dkv {
     Cluster(ClusterConfig config, RaftTransport* transport);
     ~Cluster();
   
-    bool Open();
-    void Start();
-    void Stop();
+    bool Open();  // 打开集群
+    void Start(); // 启动所有服务
+    void Stop();  // 结束所有服务
   
-    Status Put(const std::string& key, const std::string& value);
-    Status Delete(const std::string& key);
-    std::optional<std::string> Get(const std::string& key);
+    Status Put(const std::string& key, const std::string& value);// 存储键值
+    Status Delete(const std::string& key);                       // 删除键
+    std::optional<std::string> Get(const std::string& key);      // 获取值
   
-    ShardId Route(const std::string& key) const;
-    void PublishMetadata();
-    RaftNode& Raft(ShardId shard_id);
+    ShardId Route(const std::string& key) const;// 计算key属于哪个分片
+    void PublishMetadata();// 发布元数据到etcd/peers
+    RaftNode& Raft(ShardId shard_id);// 获取指定分片的Raft节点
   
    private:
-    ShardNode* ShardForKey(const std::string& key);
-    void LoadMetadata();
-  
-    ClusterConfig config_;
-    RaftTransport* transport_{nullptr};
-    ConsistentHashRing ring_;
-    std::unique_ptr<MetaStore> meta_;
-    std::map<ShardId, std::unique_ptr<ShardNode>> shards_;
-    mutable std::mutex mu_;
+    ShardNode* ShardForKey(const std::string& key);// 获取key对应的分片节点
+    void LoadMetadata();                           // 加载集群元数据
+
+    ClusterConfig config_;                                 // 集群配置
+    RaftTransport* transport_{nullptr};                    // Raft传输层（外部管理）
+    ConsistentHashRing ring_;                              // 一致性哈希环
+    std::unique_ptr<MetaStore> meta_;                      // 元数据存储
+    std::map<ShardId, std::unique_ptr<ShardNode>> shards_; // 分片ID -> 分片节点
+    mutable std::mutex mu_;                                // 保护并发访问
   };
 }
