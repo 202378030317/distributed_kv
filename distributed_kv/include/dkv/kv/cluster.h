@@ -15,7 +15,7 @@ class RaftTransport;// RaftTransport 负责 Raft 节点之间的网络通信。
 #include <string>
 
 namespace dkv {
-
+// 定义一个分布式集群节点所需的所有配置参数
   struct ClusterConfig {
     NodeId node_id{0};                                  // 当前节点ID
     std::vector<PeerAddress> peers;                     // 集群所有节点列表
