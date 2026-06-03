@@ -85,7 +85,7 @@
 
 见根目录 `README.md` 与 `scripts/run_cluster.ps1`。
 
-## 6. 与生产系统的差距（面试诚实回答）
+## 6. 与生产系统的差距
 
 - 未使用 RocksDB / 未接入完整 gRPC（见 proto 路线图）
 - 未实现 Percolator 分布式事务、ReadIndex 线性一致读
