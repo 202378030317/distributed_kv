@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dkv/common/types.h"
+#include "dkv/raft/raft_snapshot.h"
 #include "dkv/raft/raft_types.h"
 
 #include <atomic>
@@ -32,11 +33,15 @@ class RaftTransport {
   RequestVoteResponse SendRequestVote(const PeerAddress& peer, ShardId shard,
                                       const RequestVoteRequest& req);
   PreVoteResponse SendPreVote(const PeerAddress& peer, ShardId shard, const PreVoteRequest& req);
+  InstallSnapshotResponse SendInstallSnapshot(const PeerAddress& peer, ShardId shard,
+                                            const InstallSnapshotRequest& req);
 
  private:
   void ListenLoop();
   void HandleConnection(int sock);
   std::string CallPeer(const PeerAddress& peer, ShardId shard, const std::string& payload);
+  std::string CallPeerWithBlob(const PeerAddress& peer, const std::string& header_line,
+                               const std::string& blob);
 
   NodeId node_id_;
   std::vector<PeerAddress> peers_;
@@ -51,5 +56,6 @@ class RaftTransport {
 SendAppendEntriesFn MakeAppendSender(RaftTransport* transport, ShardId shard);
 SendRequestVoteFn MakeVoteSender(RaftTransport* transport, ShardId shard);
 SendPreVoteFn MakePreVoteSender(RaftTransport* transport, ShardId shard);
+SendInstallSnapshotFn MakeInstallSnapshotSender(RaftTransport* transport, ShardId shard);
 
 }  // namespace dkv

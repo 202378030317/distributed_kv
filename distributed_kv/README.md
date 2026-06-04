@@ -6,6 +6,9 @@
 详细答辩说明、文档知识点对照、简历写法见：  
 **[docs/PROJECT_PORTFOLIO.md](docs/PROJECT_PORTFOLIO.md)**
 
+**完整实现说明（非简化版）**：  
+**[docs/FULL_IMPLEMENTATION.md](docs/FULL_IMPLEMENTATION.md)**
+
 ## 模块一览
 
 | 模块 | 目录 |

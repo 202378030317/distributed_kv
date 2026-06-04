@@ -28,8 +28,9 @@ bool Cluster::Open() {
     auto append_fn = MakeAppendSender(transport_, sid);
     auto vote_fn = MakeVoteSender(transport_, sid);
     auto pre_vote_fn = MakePreVoteSender(transport_, sid);
+    auto install_fn = MakeInstallSnapshotSender(transport_, sid);
     shards_[sid] = std::make_unique<ShardNode>(sid, dir, rc, append_fn, vote_fn,
-                                               config_.cache_capacity, pre_vote_fn);
+                                               config_.cache_capacity, pre_vote_fn, install_fn);
   }
   LoadMetadata();
   return true;

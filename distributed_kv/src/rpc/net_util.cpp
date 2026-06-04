@@ -116,6 +116,50 @@ bool SendAll(int sock, const std::string& data) {
   return true;
 }
 
+bool SendBytes(int sock, const void* data, std::size_t len) {
+  const char* buf = static_cast<const char*>(data);
+  std::size_t left = len;
+  while (left > 0) {
+#ifdef _WIN32
+    int n = send(static_cast<socket_t>(sock), buf, static_cast<int>(left), 0);
+#else
+    ssize_t n = send(sock, buf, left, 0);
+#endif
+    if (n <= 0) {
+      return false;
+    }
+    buf += n;
+    left -= static_cast<std::size_t>(n);
+  }
+  return true;
+}
+
+bool RecvBytes(int sock, void* data, std::size_t len) {
+  char* buf = static_cast<char*>(data);
+  std::size_t left = len;
+  while (left > 0) {
+#ifdef _WIN32
+    int n = recv(static_cast<socket_t>(sock), buf, static_cast<int>(left), 0);
+#else
+    ssize_t n = recv(sock, buf, left, 0);
+#endif
+    if (n <= 0) {
+      return false;
+    }
+    buf += n;
+    left -= static_cast<std::size_t>(n);
+  }
+  return true;
+}
+
+bool SendU64(int sock, uint64_t value) {
+  return SendBytes(sock, &value, sizeof(value));
+}
+
+bool RecvU64(int sock, uint64_t& value) {
+  return RecvBytes(sock, &value, sizeof(value));
+}
+
 bool RecvLine(int sock, std::string& line) {
   line.clear();
   char ch = 0;

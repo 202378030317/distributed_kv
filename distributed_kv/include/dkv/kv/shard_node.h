@@ -17,7 +17,7 @@ class ShardNode {
  public:
   ShardNode(ShardId shard_id, std::string data_dir, RaftConfig raft_cfg,
             SendAppendEntriesFn append_fn, SendRequestVoteFn vote_fn, std::size_t cache_capacity,
-            SendPreVoteFn pre_vote_fn = {});
+            SendPreVoteFn pre_vote_fn = {}, SendInstallSnapshotFn install_snapshot_fn = {});
 
   void Start();
   void Stop();

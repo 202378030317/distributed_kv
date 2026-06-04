@@ -36,4 +36,9 @@ std::map<std::string, std::string> MemTable::Snapshot() const {
   return data_;
 }
 
+std::map<std::string, bool> MemTable::Tombstones() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return tombstones_;
+}
+
 }  // namespace dkv

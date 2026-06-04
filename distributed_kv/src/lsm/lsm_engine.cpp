@@ -1,5 +1,6 @@
 #include "dkv/lsm/lsm_engine.h"
 
+#include "dkv/lsm/iterator.h"
 #include "dkv/lsm/leveled_compaction.h"
 #include "dkv/lsm/manifest.h"
 
@@ -108,19 +109,13 @@ std::vector<KeyValue> LsmEngine::Scan(const std::string& start_key, const std::s
                                       std::size_t limit) {
   std::lock_guard<std::mutex> lock(mu_);
   MergeIterator iter;
-  iter.AddSource(memtable_.Snapshot());
+  iter.AddSource(MakeMemTableSourceFactory(memtable_.Snapshot(), memtable_.Tombstones()));
   for (int level = 0; level < static_cast<int>(level_files_.size()); ++level) {
     for (const auto& path : level_files_[level]) {
-      std::map<std::string, std::string> data;
-      std::map<std::string, bool> tombs;
-      SsTable::Load(path, data, tombs);
-      std::map<std::string, std::string> filtered;
-      for (const auto& [k, v] : data) {
-        if (k >= start_key && k <= end_key) {
-          filtered[k] = v;
-        }
+      auto table = OpenSstCached(path);
+      if (table) {
+        iter.AddSource(MakeSstSourceFactory(table));
       }
-      iter.AddSource(filtered);
     }
   }
   iter.SeekToFirst();
@@ -206,36 +201,15 @@ void LsmEngine::RunCompaction() {
         continue;
       }
       auto inputs = policy.PickInputs(level, metas);
-      std::map<std::string, std::string> merged;
-      std::map<std::string, bool> tombs;
-      for (const auto& path : inputs) {
-        std::map<std::string, std::string> data;
-        std::map<std::string, bool> t;
-        SsTable::Load(path, data, t);
-        for (const auto& [k, v] : data) {
-          if (!t.count(k)) {
-            merged[k] = v;
-          }
-        }
-        for (const auto& [k, _] : t) {
-          merged.erase(k);
-          tombs[k] = true;
-        }
-        block_cache_.Invalidate(path);
-        fs::remove(path);
-      }
-      level_files_[level].erase(
-          std::remove_if(level_files_[level].begin(), level_files_[level].end(),
-                         [&](const std::string& p) {
-                           return std::find(inputs.begin(), inputs.end(), p) != inputs.end();
-                         }),
-          level_files_[level].end());
       if (!inputs.empty()) {
         int target = std::min(level + 1, static_cast<int>(level_files_.size()) - 1);
-        auto out = NextSstPath(target);
-        SsTable::Build(out, merged, tombs);
-        level_files_[target].push_back(out);
-        stats_.compactions++;
+        CompactInputFiles(inputs, target);
+        level_files_[level].erase(
+            std::remove_if(level_files_[level].begin(), level_files_[level].end(),
+                           [&](const std::string& p) {
+                             return std::find(inputs.begin(), inputs.end(), p) != inputs.end();
+                           }),
+            level_files_[level].end());
       }
     }
   };
@@ -253,6 +227,32 @@ void LsmEngine::RunCompaction() {
     manifest.SetLevel(level, level_files_[level]);
   }
   manifest.Save();
+}
+
+void LsmEngine::CompactInputFiles(const std::vector<std::string>& inputs, int target_level) {
+  MergeIterator merge;
+  for (const auto& path : inputs) {
+    block_cache_.Invalidate(path);
+    auto table = std::make_shared<SsTable>();
+    if (table->Open(path)) {
+      merge.AddSource(MakeSstSourceFactory(table));
+    }
+    fs::remove(path);
+  }
+  merge.SeekToFirst();
+
+  std::map<std::string, std::string> merged;
+  std::map<std::string, bool> tombs;
+  while (merge.Valid()) {
+    const auto& kv = merge.Current();
+    merged[kv.key] = kv.value;
+    merge.Next();
+  }
+
+  auto out = NextSstPath(target_level);
+  SsTable::Build(out, merged, tombs);
+  level_files_[target_level].push_back(out);
+  stats_.compactions++;
 }
 
 void LsmEngine::SaveCheckpoint() {

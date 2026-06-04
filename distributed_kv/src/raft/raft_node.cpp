@@ -6,12 +6,14 @@
 namespace dkv {
 
 RaftNode::RaftNode(RaftConfig config, ApplyCallback apply_cb, SendAppendEntriesFn append_fn,
-                   SendRequestVoteFn vote_fn, std::string storage_dir, SendPreVoteFn pre_vote_fn)
+                   SendRequestVoteFn vote_fn, std::string storage_dir, SendPreVoteFn pre_vote_fn,
+                   SendInstallSnapshotFn install_snapshot_fn)
     : config_(std::move(config)),
       apply_cb_(std::move(apply_cb)),
       append_fn_(std::move(append_fn)),
       vote_fn_(std::move(vote_fn)),
-      pre_vote_fn_(std::move(pre_vote_fn)) {
+      pre_vote_fn_(std::move(pre_vote_fn)),
+      install_snapshot_fn_(std::move(install_snapshot_fn)) {
   if (!storage_dir.empty()) {
     storage_ = std::make_unique<RaftStorage>(std::move(storage_dir));
   }
@@ -163,12 +165,14 @@ AppendEntriesResponse RaftNode::HandleAppendEntries(const AppendEntriesRequest& 
 
   if (req.prev_log_index > log_.LastIndex()) {
     resp.conflict_index = log_.LastIndex();
+    resp.conflict_term = log_.LastTerm();
     return resp;
   }
   if (req.prev_log_index > 0) {
     auto prev = log_.At(req.prev_log_index);
     if (prev.term != req.prev_log_term) {
       resp.conflict_index = req.prev_log_index;
+      resp.conflict_term = prev.term;
       return resp;
     }
   }
@@ -461,11 +465,20 @@ void RaftNode::ReplicatePipeline(const PeerAddress& peer, Term term, LogIndex le
       next_index_[peer.node_id] = resp.match_index + 1;
       match_index_[peer.node_id] = resp.match_index;
     } else {
-      if (resp.conflict_index > 0) {
-        next_index_[peer.node_id] = resp.conflict_index;
-      } else if (next_index_[peer.node_id] > 1) {
-        next_index_[peer.node_id]--;
+      LogIndex next = resp.conflict_index;
+      if (next == 0 && next_index_[peer.node_id] > 1) {
+        next = next_index_[peer.node_id] - 1;
       }
+      if (resp.conflict_term > 0) {
+        while (next > 0) {
+          auto e = log_.At(next);
+          if (e.term == resp.conflict_term) {
+            break;
+          }
+          --next;
+        }
+      }
+      next_index_[peer.node_id] = next + 1;
       MaybeInstallSnapshotToPeer(peer);
       break;
     }
@@ -519,16 +532,37 @@ void RaftNode::AdvanceCommitIndex() {
 }
 
 void RaftNode::MaybeInstallSnapshotToPeer(const PeerAddress& peer) {
-  (void)peer;
-  if (!storage_) {
+  if (!storage_ || !install_snapshot_fn_) {
     return;
   }
   auto meta = storage_->LatestSnapshotMeta();
   if (!meta) {
     return;
   }
-  if (next_index_[peer.node_id] <= meta->first) {
-    next_index_[peer.node_id] = meta->first + 1;
+  LogIndex snap_idx = meta->first;
+  if (next_index_[peer.node_id] > snap_idx + 1) {
+    return;
+  }
+
+  InstallSnapshotRequest req;
+  req.term = current_term_;
+  req.leader_id = config_.node_id;
+  req.last_included_index = snap_idx;
+  req.last_included_term = meta->second;
+  req.data = storage_->LoadSnapshotData();
+  if (req.data.empty()) {
+    return;
+  }
+
+  auto resp = install_snapshot_fn_(peer, req);
+  if (resp.term > current_term_) {
+    BecomeFollower(resp.term);
+    return;
+  }
+  if (resp.accepted) {
+    next_index_[peer.node_id] = snap_idx + 1;
+    match_index_[peer.node_id] = snap_idx;
+    metrics_.snapshots_installed.fetch_add(1, std::memory_order_relaxed);
   }
 }
 

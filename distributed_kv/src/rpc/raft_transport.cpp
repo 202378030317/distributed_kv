@@ -83,6 +83,25 @@ AppendEntriesRequest ParseAppend(const Fields& f) {
   return req;
 }
 
+std::string SerializeInstallSnapshotHeader(ShardId shard, const InstallSnapshotRequest& req) {
+  Fields f;
+  f["shard"] = std::to_string(shard);
+  f["term"] = std::to_string(req.term);
+  f["leader"] = std::to_string(req.leader_id);
+  f["last_idx"] = std::to_string(req.last_included_index);
+  f["last_term"] = std::to_string(req.last_included_term);
+  return EncodeLine("RAFT_INSTALL_SNAPSHOT", f);
+}
+
+InstallSnapshotRequest ParseInstallSnapshotHeader(const Fields& f) {
+  InstallSnapshotRequest req;
+  req.term = std::stoull(f.at("term"));
+  req.leader_id = std::stoull(f.at("leader"));
+  req.last_included_index = std::stoull(f.at("last_idx"));
+  req.last_included_term = std::stoull(f.at("last_term"));
+  return req;
+}
+
 RequestVoteRequest ParseVote(const Fields& f) {
   RequestVoteRequest req;
   req.term = std::stoull(f.at("term"));
@@ -142,6 +161,9 @@ AppendEntriesResponse RaftTransport::SendAppendEntries(const PeerAddress& peer, 
   resp.match_index = std::stoull(fields.count("match") ? fields.at("match") : "0");
   if (fields.count("conflict")) {
     resp.conflict_index = std::stoull(fields.at("conflict"));
+  }
+  if (fields.count("conflict_term")) {
+    resp.conflict_term = std::stoull(fields.at("conflict_term"));
   }
   return resp;
 }
@@ -226,7 +248,8 @@ void RaftTransport::HandleConnection(int sock) {
                           {{"term", std::to_string(resp.term)},
                            {"success", resp.success ? "1" : "0"},
                            {"match", std::to_string(resp.match_index)},
-                           {"conflict", std::to_string(resp.conflict_index)}});
+                           {"conflict", std::to_string(resp.conflict_index)},
+                           {"conflict_term", std::to_string(resp.conflict_term)}});
   } else if (op == "RAFT_PREVOTE") {
     auto resp = node->HandlePreVote(ParsePreVote(fields));
     response = EncodeLine("RAFT_PREVOTE_RESP",
@@ -237,6 +260,22 @@ void RaftTransport::HandleConnection(int sock) {
     response = EncodeLine("RAFT_VOTE_RESP",
                           {{"term", std::to_string(resp.term)},
                            {"vote", resp.vote_granted ? "1" : "0"}});
+  } else if (op == "RAFT_INSTALL_SNAPSHOT" && node) {
+    auto req = ParseInstallSnapshotHeader(fields);
+    uint64_t blob_len = 0;
+    if (!net::RecvU64(sock, blob_len) || blob_len > 64 * 1024 * 1024) {
+      net::Close(sock);
+      return;
+    }
+    req.data.resize(static_cast<std::size_t>(blob_len));
+    if (blob_len > 0 && !net::RecvBytes(sock, req.data.data(), static_cast<std::size_t>(blob_len))) {
+      net::Close(sock);
+      return;
+    }
+    auto resp = node->HandleInstallSnapshot(req);
+    response = EncodeLine("RAFT_INSTALL_SNAPSHOT_RESP",
+                          {{"term", std::to_string(resp.term)},
+                           {"accepted", resp.accepted ? "1" : "0"}});
   } else {
     response = EncodeLine("ERR", {{"msg", "unknown"}});
   }
@@ -244,19 +283,53 @@ void RaftTransport::HandleConnection(int sock) {
   net::Close(sock);
 }
 
-std::string RaftTransport::CallPeer(const PeerAddress& peer, ShardId shard, const std::string& payload) {
-  (void)shard;
+std::string RaftTransport::CallPeerWithBlob(const PeerAddress& peer, const std::string& header_line,
+                                           const std::string& blob) {
   int sock = pool_.Acquire(peer.host, peer.raft_port);
   if (sock < 0) {
     return {};
   }
-  bool ok = net::SendAll(sock, payload);
+  bool ok = net::SendAll(sock, header_line);
+  uint64_t len = blob.size();
+  if (ok) {
+    ok = net::SendU64(sock, len);
+  }
+  if (ok && len > 0) {
+    ok = net::SendBytes(sock, blob.data(), blob.size());
+  }
   std::string line;
   if (ok) {
     ok = net::RecvLine(sock, line);
   }
   pool_.Release(peer.host, peer.raft_port, sock, ok);
   return ok ? line : std::string{};
+}
+
+std::string RaftTransport::CallPeer(const PeerAddress& peer, ShardId shard, const std::string& payload) {
+  (void)shard;
+  return CallPeerWithBlob(peer, payload, {});
+}
+
+InstallSnapshotResponse RaftTransport::SendInstallSnapshot(const PeerAddress& peer, ShardId shard,
+                                                           const InstallSnapshotRequest& req) {
+  if (peer.node_id == node_id_) {
+    InstallSnapshotResponse resp;
+    if (auto* node = handler_(shard)) {
+      resp = node->HandleInstallSnapshot(req);
+    }
+    return resp;
+  }
+  auto header = SerializeInstallSnapshotHeader(shard, req);
+  auto line = CallPeerWithBlob(peer, header, req.data);
+  Fields fields;
+  std::string op;
+  InstallSnapshotResponse resp;
+  if (!DecodeLine(line, op, fields)) {
+    return resp;
+  }
+  resp.term = std::stoull(fields.at("term"));
+  resp.accepted = fields.at("accepted") == "1";
+  return resp;
 }
 
 SendAppendEntriesFn MakeAppendSender(RaftTransport* transport, ShardId shard) {
@@ -274,6 +347,12 @@ SendRequestVoteFn MakeVoteSender(RaftTransport* transport, ShardId shard) {
 SendPreVoteFn MakePreVoteSender(RaftTransport* transport, ShardId shard) {
   return [transport, shard](const PeerAddress& peer, const PreVoteRequest& req) {
     return transport->SendPreVote(peer, shard, req);
+  };
+}
+
+SendInstallSnapshotFn MakeInstallSnapshotSender(RaftTransport* transport, ShardId shard) {
+  return [transport, shard](const PeerAddress& peer, const InstallSnapshotRequest& req) {
+    return transport->SendInstallSnapshot(peer, shard, req);
   };
 }
 

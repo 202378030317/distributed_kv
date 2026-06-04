@@ -15,6 +15,7 @@ class MemTable {
   std::optional<std::string> Get(const std::string& key) const;
   std::size_t Size() const;
   std::map<std::string, std::string> Snapshot() const;
+  std::map<std::string, bool> Tombstones() const;
 
  private:
   mutable std::mutex mu_;

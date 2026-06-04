@@ -8,14 +8,16 @@ namespace dkv {
 
 ShardNode::ShardNode(ShardId shard_id, std::string data_dir, RaftConfig raft_cfg,
                      SendAppendEntriesFn append_fn, SendRequestVoteFn vote_fn,
-                     std::size_t cache_capacity, SendPreVoteFn pre_vote_fn)
+                     std::size_t cache_capacity, SendPreVoteFn pre_vote_fn,
+                     SendInstallSnapshotFn install_snapshot_fn)
     : shard_id_(shard_id),
       data_dir_(std::move(data_dir)),
       store_(data_dir_ + "/lsm"),
       cache_(cache_capacity) {
   auto apply = [this](const std::string& encoded) { ApplyCommand(encoded); };
   raft_ = std::make_unique<RaftNode>(std::move(raft_cfg), apply, append_fn, vote_fn,
-                                     data_dir_ + "/raft", std::move(pre_vote_fn));
+                                     data_dir_ + "/raft", std::move(pre_vote_fn),
+                                     std::move(install_snapshot_fn));
 }
 
 void ShardNode::Start() {

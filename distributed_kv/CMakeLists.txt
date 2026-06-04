@@ -20,8 +20,8 @@ if(DKV_USE_ETCD)
   FetchContent_MakeAvailable(httplib)
 endif()
 
-add_library(dkv_common INTERFACE)
-target_include_directories(dkv_common INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+add_library(dkv_common STATIC src/common/codec.cpp)
+target_include_directories(dkv_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 add_library(dkv_cache STATIC src/cache/lru_cache.cpp)
 target_link_libraries(dkv_cache PUBLIC dkv_common)
@@ -39,7 +39,7 @@ add_library(dkv_lsm STATIC
   src/lsm/iterator.cpp
   src/lsm/lsm_engine.cpp
 )
-target_link_libraries(dkv_lsm PUBLIC dkv_common)
+target_link_libraries(dkv_lsm PUBLIC dkv_common dkv_cache)
 
 add_library(dkv_storage STATIC src/storage/mvcc.cpp)
 target_link_libraries(dkv_storage PUBLIC dkv_lsm dkv_common)

@@ -29,7 +29,8 @@ struct AppendEntriesResponse {
   Term term{0};
   bool success{false};
   LogIndex match_index{0};
-  LogIndex conflict_index{0};  // fast backtrack on log mismatch
+  LogIndex conflict_index{0};
+  Term conflict_term{0};  // Raft: decrement nextIndex until term matches
 };
 
 struct PreVoteRequest {
@@ -67,6 +68,22 @@ struct RequestVoteResponse {
   bool vote_granted{false};
 };
 
+struct InstallSnapshotRequest {
+  Term term{0};
+  NodeId leader_id{0};
+  LogIndex last_included_index{0};
+  Term last_included_term{0};
+  std::string data;
+};
+
+struct InstallSnapshotResponse {
+  Term term{0};
+  bool accepted{false};
+};
+
 using ApplyCallback = std::function<void(const std::string& command)>;
+
+using SendInstallSnapshotFn =
+    std::function<InstallSnapshotResponse(const PeerAddress&, const InstallSnapshotRequest&)>;
 
 }  // namespace dkv

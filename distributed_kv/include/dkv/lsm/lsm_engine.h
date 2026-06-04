@@ -51,6 +51,7 @@ class LsmEngine {
   std::shared_ptr<SsTable> OpenSstCached(const std::string& path);
   void MaybeFlush();
   void RunCompaction();
+  void CompactInputFiles(const std::vector<std::string>& inputs, int target_level);
   void LoadSstables();
   void SaveCheckpoint();
   std::string LevelDir(int level) const;

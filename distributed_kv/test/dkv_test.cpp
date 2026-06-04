@@ -1,5 +1,7 @@
 #include "dkv/cache/lru_cache.h"
 #include "dkv/lsm/bloom_filter.h"
+#include "dkv/lsm/sstable.h"
+#include "dkv/lsm/wal.h"
 #include "dkv/lsm/lsm_engine.h"
 #include "dkv/shard/consistent_hash.h"
 #include "dkv/storage/mvcc.h"
@@ -29,6 +31,35 @@ TEST(test_lru) {
   assert(cache.Get("a"));
   cache.Put("c", "3");
   assert(!cache.Get("b"));
+}
+
+TEST(test_sstable_index_lookup) {
+  auto dir = fs::temp_directory_path() / "dkv_test_sst";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::map<std::string, std::string> data{{"a", "1"}, {"b", "2"}, {"c", "3"}};
+  std::map<std::string, bool> tombs;
+  auto path = (dir / "t.sst").string();
+  assert(dkv::SsTable::Build(path, data, tombs));
+  dkv::SsTable table;
+  assert(table.Open(path));
+  assert(table.Get("b") == "2");
+  assert(!table.Get("z"));
+}
+
+TEST(test_wal_crc) {
+  auto dir = fs::temp_directory_path() / "dkv_test_wal";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  dkv::Wal wal((dir / "w.log").string());
+  assert(wal.Open());
+  wal.Append(dkv::WalOp::kPut, "k", "v");
+  int replayed = 0;
+  wal.Replay([&](dkv::WalOp, const std::string& k, const std::string& v) {
+    assert(k == "k" && v == "v");
+    replayed++;
+  });
+  assert(replayed == 1);
 }
 
 TEST(test_bloom) {

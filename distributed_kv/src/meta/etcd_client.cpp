@@ -1,5 +1,8 @@
 #include "dkv/meta/etcd_client.h"
 
+#include "dkv/common/codec.h"
+
+#include <cstring>
 #include <sstream>
 
 #if DKV_HAS_ETCD
@@ -11,6 +14,14 @@ namespace dkv {
 namespace {
 
 constexpr const char* kMetaPrefix = "/dkv/meta/";
+
+std::string RangeEndForPrefix(const std::string& prefix) {
+  std::string end = prefix;
+  if (!end.empty()) {
+    end.back() = static_cast<char>(static_cast<unsigned char>(end.back()) + 1);
+  }
+  return end;
+}
 
 }  // namespace
 
@@ -27,8 +38,9 @@ bool EtcdMetaStore::Put(const std::string& key, const std::string& value) {
 #if DKV_HAS_ETCD
   httplib::Client cli(endpoint_.c_str());
   std::ostringstream body;
-  body << "{\"key\":\"" << PrefixKey(key) << "\",\"value\":\"" << value << "\"}";
-  auto res = cli.Put("/v3/kv/put", body.str(), "application/json");
+  body << "{\"key\":\"" << codec::Base64Encode(PrefixKey(key)) << "\",\"value\":\""
+       << codec::Base64Encode(value) << "\"}";
+  auto res = cli.Post("/v3/kv/put", body.str(), "application/json");
   return res && res->status >= 200 && res->status < 300;
 #else
   (void)key;
@@ -41,17 +53,12 @@ std::optional<std::string> EtcdMetaStore::Get(const std::string& key) {
 #if DKV_HAS_ETCD
   httplib::Client cli(endpoint_.c_str());
   std::ostringstream body;
-  body << "{\"key\":\"" << PrefixKey(key) << "\"}";
+  body << "{\"key\":\"" << codec::Base64Encode(PrefixKey(key)) << "\"}";
   auto res = cli.Post("/v3/kv/range", body.str(), "application/json");
   if (!res || res->status < 200 || res->status >= 300) {
     return std::nullopt;
   }
-  // Demo parser: production should decode base64 value from JSON.
-  auto pos = res->body.find("\"value\"");
-  if (pos == std::string::npos) {
-    return std::nullopt;
-  }
-  return res->body.substr(pos);
+  return codec::ParseEtcdKvValue(res->body);
 #else
   (void)key;
   return std::nullopt;
@@ -62,7 +69,7 @@ bool EtcdMetaStore::Delete(const std::string& key) {
 #if DKV_HAS_ETCD
   httplib::Client cli(endpoint_.c_str());
   std::ostringstream body;
-  body << "{\"key\":\"" << PrefixKey(key) << "\"}";
+  body << "{\"key\":\"" << codec::Base64Encode(PrefixKey(key)) << "\"}";
   auto res = cli.Post("/v3/kv/deleterange", body.str(), "application/json");
   return res && res->status >= 200 && res->status < 300;
 #else
@@ -75,12 +82,20 @@ std::vector<std::string> EtcdMetaStore::ListPrefix(const std::string& prefix) {
   std::vector<std::string> keys;
 #if DKV_HAS_ETCD
   httplib::Client cli(endpoint_.c_str());
+  auto p = PrefixKey(prefix);
   std::ostringstream body;
-  body << "{\"key\":\"" << PrefixKey(prefix) << "\",\"range_end\":\"" << PrefixKey(prefix)
-       << "z\"}";
+  body << "{\"key\":\"" << codec::Base64Encode(p) << "\",\"range_end\":\""
+       << codec::Base64Encode(RangeEndForPrefix(p)) << "\"}";
   auto res = cli.Post("/v3/kv/range", body.str(), "application/json");
-  if (res && res->status >= 200 && res->status < 300) {
-    keys.push_back(prefix);
+  if (!res || res->status < 200 || res->status >= 300) {
+    return keys;
+  }
+  for (const auto& raw : codec::ParseEtcdKvKeys(res->body)) {
+    if (raw.rfind(kMetaPrefix, 0) == 0) {
+      keys.push_back(raw.substr(std::strlen(kMetaPrefix)));
+    } else {
+      keys.push_back(raw);
+    }
   }
 #else
   (void)prefix;

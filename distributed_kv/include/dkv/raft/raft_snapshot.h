@@ -5,19 +5,6 @@
 
 namespace dkv {
 
-struct InstallSnapshotRequest {
-  Term term{0};
-  NodeId leader_id{0};
-  LogIndex last_included_index{0};
-  Term last_included_term{0};
-  std::string data;
-};
-
-struct InstallSnapshotResponse {
-  Term term{0};
-  bool accepted{false};
-};
-
 // Snapshot helper: compact log when it grows too large (doc: 必须实现).
 class RaftSnapshotter {
  public:

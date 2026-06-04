@@ -36,9 +36,15 @@ class MvccStore {
   static std::string EncodeKey(const std::string& user_key, uint64_t ts);
   static bool DecodeKey(const std::string& storage_key, std::string& user_key, uint64_t& ts);
 
+  struct VersionMeta {
+    uint64_t ts{0};
+    bool deleted{false};
+  };
+
   std::string data_dir_;
   LsmEngine engine_;
   std::map<std::string, uint64_t> latest_ts_;
+  std::map<std::string, std::vector<VersionMeta>> version_chain_;
   mutable std::mutex mu_;
 };
 

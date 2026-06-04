@@ -39,7 +39,7 @@ class RaftNode {
  public:
   RaftNode(RaftConfig config, ApplyCallback apply_cb, SendAppendEntriesFn append_fn,
            SendRequestVoteFn vote_fn, std::string storage_dir = {},
-           SendPreVoteFn pre_vote_fn = {});
+           SendPreVoteFn pre_vote_fn = {}, SendInstallSnapshotFn install_snapshot_fn = {});
   ~RaftNode();
 
   void Start();
@@ -84,6 +84,7 @@ class RaftNode {
   SendAppendEntriesFn append_fn_;
   SendRequestVoteFn vote_fn_;
   SendPreVoteFn pre_vote_fn_;
+  SendInstallSnapshotFn install_snapshot_fn_;
 
   mutable std::mutex mu_;
   RaftState state_{RaftState::kFollower};
