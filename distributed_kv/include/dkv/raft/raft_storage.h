@@ -28,12 +28,11 @@ class RaftStorage {
   std::optional<std::pair<LogIndex, Term>> LatestSnapshotMeta() const;
   std::string LoadSnapshotData() const;
 
- private:
-  std::string path_prefix_;
-  std::string StatePath() const;
-  std::string LogPath() const;
-  std::string SnapshotMetaPath() const;
-  std::string SnapshotDataPath() const;
+  private:
+  std::string StatePath() const;        // 状态文件路径
+  std::string LogPath() const;          // 日志文件路径
+  std::string SnapshotMetaPath() const; // 快照元数据路径
+  std::string SnapshotDataPath() const; // 快照数据路径
 };
 
 }  // namespace dkv
