@@ -7,7 +7,7 @@
 
 namespace dkv {
 
-// Raft runtime metrics (debug / portfolio demo).
+// 定义了 Raft 算法的运行时监控指标，用于观察和调试 Raft 集群的运行状态
 struct RaftMetrics {
   std::atomic<uint64_t> elections_started{0};
   std::atomic<uint64_t> elections_won{0};
